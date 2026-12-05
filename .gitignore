@@ -1,12 +1,15 @@
 # entorno virtual y archivos locales no publicables
 .venv/
 .env
+.env.*
 *.log
 .DS_Store
 scratch/
 
-# scripts de servidor, base de datos y documentos de credenciales que no deben exponerse en github pages
-seguridad_supabase.sql
-google_apps_script.gs
+# scripts de servidor, base de datos, claves y documentos de credenciales que no deben exponerse en github pages
+*.sql
+*.gs
+*.pem
+*.key
 *.pdf
 Acceso para consultas/
