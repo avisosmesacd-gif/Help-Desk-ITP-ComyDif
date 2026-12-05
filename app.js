@@ -332,7 +332,7 @@ window.itp_api_movil = Object.freeze({
         p_token: tok || null,
         p_crear_sesion: false
       });
-      if (error) return { ok: false, error: error.message };
+      if (error) return { ok: false, error: 'No se pudo consultar el departamento. Intenta nuevamente.' };
       return data;
     }
     const filtradas = solicitudes.filter(s => String(s.solicitante || '').trim().toLowerCase() === depto.toLowerCase());
@@ -1740,10 +1740,9 @@ async function inicializar() {
 
   inicializar_controles_visuales();
 
-  // sincronización de estado de sesión real mediante supabase auth
+  // sincronización de estado de sesión real mediante supabase auth + validación es_admin()
   if (usar_nube && cliente_db) {
-    const { data: datos_sesion } = await cliente_db.auth.getSession();
-    sesion_autorizada = Boolean(datos_sesion && datos_sesion.session);
+    sesion_autorizada = await verificar_sesion_admin_real();
     if (sesion_autorizada) {
       await cargar_directorio_responsables();
       iniciar_realtime_panel();
@@ -1759,6 +1758,12 @@ async function inicializar() {
         renderizar_tickets();
         actualizar_notificaciones_ios();
       } else if (evento === 'SIGNED_IN') {
+        const es_admin_valido = await verificar_sesion_admin_real();
+        if (!es_admin_valido) {
+          sesion_autorizada = false;
+          actualizar_icono_candado();
+          return;
+        }
         const ya_autorizada = sesion_autorizada;
         sesion_autorizada = true;
         actualizar_icono_candado();
@@ -1768,9 +1773,13 @@ async function inicializar() {
           await cargar_solicitudes();
         }
       } else if (evento === 'TOKEN_REFRESHED' || evento === 'USER_UPDATED') {
-        sesion_autorizada = true;
+        sesion_autorizada = await verificar_sesion_admin_real();
         actualizar_icono_candado();
-        iniciar_realtime_panel();
+        if (sesion_autorizada) {
+          iniciar_realtime_panel();
+        } else {
+          detener_realtime_panel();
+        }
       }
     });
   }
@@ -1858,10 +1867,24 @@ function actualizar_icono_candado() {
   }
 }
 
+async function verificar_sesion_admin_real() {
+  if (!usar_nube || !cliente_db) return false;
+  try {
+    const { data: datos_sesion } = await cliente_db.auth.getSession();
+    if (!datos_sesion || !datos_sesion.session) return false;
+    const { data: es_admin_ok, error } = await cliente_db.rpc('es_admin');
+    if (error || es_admin_ok !== true) {
+      return false;
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 async function intentar_abrir_panel() {
   if (usar_nube && cliente_db) {
-    const { data: datos_sesion } = await cliente_db.auth.getSession();
-    sesion_autorizada = Boolean(datos_sesion && datos_sesion.session);
+    sesion_autorizada = await verificar_sesion_admin_real();
   }
 
   if (sesion_autorizada) {
@@ -1890,13 +1913,17 @@ async function verificar_pin(e) {
     });
 
     if (!error && data && data.session) {
-      sesion_autorizada = true;
-      actualizar_icono_candado();
-      cerrar_modal_pin();
-      await cargar_directorio_responsables();
-      await cargar_solicitudes();
-      cambiar_vista('panel');
-      return;
+      const es_admin_ok = await verificar_sesion_admin_real();
+      if (es_admin_ok) {
+        sesion_autorizada = true;
+        actualizar_icono_candado();
+        cerrar_modal_pin();
+        await cargar_directorio_responsables();
+        await cargar_solicitudes();
+        cambiar_vista('panel');
+        return;
+      }
+      await cliente_db.auth.signOut();
     }
   }
 
@@ -2091,7 +2118,7 @@ async function guardar_pin_departamento_panel(idx_depto) {
       Swal.fire({
         icon: 'error',
         title: 'Error al guardar PIN',
-        text: error.message,
+        text: 'No se pudo guardar el PIN en este momento. Intenta nuevamente.',
         confirmButtonColor: '#1B396A'
       });
       return;
@@ -2140,7 +2167,7 @@ async function generar_pines_faltantes_deptos() {
       Swal.fire({
         icon: 'error',
         title: 'Error al generar PINs',
-        text: error.message,
+        text: 'No se pudieron generar los PINs en este momento. Intenta nuevamente.',
         confirmButtonColor: '#1B396A'
       });
       return;
@@ -2297,7 +2324,7 @@ async function gestionar_sello_conformidad_publico(folio, activar) {
       });
 
       if (error || (data && data.ok === false)) {
-        const msg_err = (data && data.error) || (error && error.message) || 'No se pudo actualizar el sello de conformidad.';
+        const msg_err = (data && data.error) || 'No se pudo actualizar el sello de conformidad.';
         await Swal.fire({
           icon: 'warning',
           title: 'Acción no disponible',
@@ -2406,7 +2433,7 @@ async function cargar_y_mostrar_solicitudes_departamento(depto, pin, silencioso,
       });
 
       if (error) {
-        error_msg = error.message || 'No se pudo consultar el departamento.';
+        error_msg = 'No se pudo consultar el departamento. Intenta nuevamente.';
       } else if (!data || data.ok === false) {
         error_msg = (data && data.error) || 'Departamento o PIN incorrecto.';
       } else {
@@ -4080,8 +4107,8 @@ async function confirmar_purga_post_reporte_semestral() {
     if (error_rpc) {
       Swal.fire({
         icon: 'error',
-        title: 'Error de Supabase',
-        text: error_rpc.message,
+        title: 'Error al reiniciar',
+        text: 'No se pudo completar el reinicio semestral. Verifica tu sesión e intenta nuevamente.',
         confirmButtonColor: '#1B396A'
       });
       return;
