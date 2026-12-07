@@ -1751,6 +1751,7 @@ async function inicializar() {
     cliente_db.auth.onAuthStateChange(async (evento, sesion) => {
       if (evento === 'SIGNED_OUT' || !sesion) {
         detener_realtime_panel();
+        admin_uid_verificado = null;
         sesion_autorizada = false;
         actualizar_icono_candado();
         limpiar_directorio_responsables_memoria();
@@ -1867,17 +1868,31 @@ function actualizar_icono_candado() {
   }
 }
 
-async function verificar_sesion_admin_real() {
+let admin_uid_verificado = null;
+
+async function verificar_sesion_admin_real(forzar = false) {
   if (!usar_nube || !cliente_db) return false;
   try {
     const { data: datos_sesion } = await cliente_db.auth.getSession();
-    if (!datos_sesion || !datos_sesion.session) return false;
-    const { data: es_admin_ok, error } = await cliente_db.rpc('es_admin');
-    if (error || es_admin_ok !== true) {
+    const uid = datos_sesion && datos_sesion.session && datos_sesion.session.user
+      ? datos_sesion.session.user.id
+      : null;
+    if (!uid) {
+      admin_uid_verificado = null;
       return false;
     }
+    if (!forzar && admin_uid_verificado === uid) {
+      return true;
+    }
+    const { data: es_admin_ok, error } = await cliente_db.rpc('es_admin');
+    if (error || es_admin_ok !== true) {
+      admin_uid_verificado = null;
+      return false;
+    }
+    admin_uid_verificado = uid;
     return true;
   } catch (e) {
+    admin_uid_verificado = null;
     return false;
   }
 }
