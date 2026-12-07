@@ -1748,7 +1748,7 @@ async function inicializar() {
       iniciar_realtime_panel();
     }
 
-    cliente_db.auth.onAuthStateChange(async (evento, sesion) => {
+    cliente_db.auth.onAuthStateChange((evento, sesion) => {
       if (evento === 'SIGNED_OUT' || !sesion) {
         detener_realtime_panel();
         admin_uid_verificado = null;
@@ -1759,27 +1759,39 @@ async function inicializar() {
         renderizar_tickets();
         actualizar_notificaciones_ios();
       } else if (evento === 'SIGNED_IN') {
-        const es_admin_valido = await verificar_sesion_admin_real();
-        if (!es_admin_valido) {
-          sesion_autorizada = false;
+        const uid_evento = sesion && sesion.user ? sesion.user.id : null;
+        setTimeout(async () => {
+          const es_admin_valido = await verificar_sesion_admin_real(false, uid_evento);
+          if (!es_admin_valido) {
+            sesion_autorizada = false;
+            actualizar_icono_candado();
+            return;
+          }
+          const ya_autorizada = sesion_autorizada;
+          sesion_autorizada = true;
           actualizar_icono_candado();
-          return;
-        }
-        const ya_autorizada = sesion_autorizada;
-        sesion_autorizada = true;
-        actualizar_icono_candado();
-        iniciar_realtime_panel();
-        if (!ya_autorizada || solicitudes.length === 0) {
-          await cargar_directorio_responsables();
-          await cargar_solicitudes();
-        }
+          iniciar_realtime_panel();
+          if (!ya_autorizada || solicitudes.length === 0) {
+            await cargar_directorio_responsables();
+            await cargar_solicitudes();
+          }
+        }, 0);
       } else if (evento === 'TOKEN_REFRESHED' || evento === 'USER_UPDATED') {
-        sesion_autorizada = await verificar_sesion_admin_real();
-        actualizar_icono_candado();
-        if (sesion_autorizada) {
+        const uid_evento = sesion && sesion.user ? sesion.user.id : null;
+        if (uid_evento && admin_uid_verificado === uid_evento) {
+          sesion_autorizada = true;
+          actualizar_icono_candado();
           iniciar_realtime_panel();
         } else {
-          detener_realtime_panel();
+          setTimeout(async () => {
+            sesion_autorizada = await verificar_sesion_admin_real(false, uid_evento);
+            actualizar_icono_candado();
+            if (sesion_autorizada) {
+              iniciar_realtime_panel();
+            } else {
+              detener_realtime_panel();
+            }
+          }, 0);
         }
       }
     });
@@ -1870,13 +1882,16 @@ function actualizar_icono_candado() {
 
 let admin_uid_verificado = null;
 
-async function verificar_sesion_admin_real(forzar = false) {
+async function verificar_sesion_admin_real(forzar = false, uid_conocido = null) {
   if (!usar_nube || !cliente_db) return false;
   try {
-    const { data: datos_sesion } = await cliente_db.auth.getSession();
-    const uid = datos_sesion && datos_sesion.session && datos_sesion.session.user
-      ? datos_sesion.session.user.id
-      : null;
+    let uid = uid_conocido;
+    if (!uid) {
+      const { data: datos_sesion } = await cliente_db.auth.getSession();
+      uid = datos_sesion && datos_sesion.session && datos_sesion.session.user
+        ? datos_sesion.session.user.id
+        : null;
+    }
     if (!uid) {
       admin_uid_verificado = null;
       return false;
@@ -1898,6 +1913,11 @@ async function verificar_sesion_admin_real(forzar = false) {
 }
 
 async function intentar_abrir_panel() {
+  if (sesion_autorizada && admin_uid_verificado) {
+    cambiar_vista('panel');
+    return;
+  }
+
   if (usar_nube && cliente_db) {
     sesion_autorizada = await verificar_sesion_admin_real();
   }
